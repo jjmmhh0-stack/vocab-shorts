@@ -1,6 +1,7 @@
-import os, asyncio, subprocess
+import os, re, asyncio, subprocess
 from PIL import Image, ImageEnhance
 import edge_tts
+from gtts import gTTS
 
 TITLE = os.environ.get("SHORTS_TITLE", "10초 영단어 #Shorts")
 HOOK = os.environ.get("SHORTS_HOOK", "나한테 왜 이렇게 깐깐하게 구냐고 할 때")
@@ -14,8 +15,23 @@ EXAMPLE_KO = os.environ.get("SHORTS_EXAMPLE_KO", "작은 세부 사항까지 너
 VOICE_EN = "en-US-JennyNeural"
 VOICE_KO = "ko-KR-SunHiNeural"
 
-async def generate_tts(text, voice, raw_file, final_file, rate="+8%", end_pad=0.15):
-    await edge_tts.Communicate(text, voice, rate=rate, volume="+12%").save(raw_file)
+async def generate_tts(text, voice, raw_file, final_file, rate="+5%", end_pad=0.15):
+    clean_txt = re.sub(r'[\r\n\t\x00-\x1f\x7f]', '', str(text)).strip() or " "
+    success = False
+    for attempt in range(3):
+        try:
+            if os.path.exists(raw_file):
+                os.remove(raw_file)
+            await edge_tts.Communicate(clean_txt, voice, rate=rate, volume="+12%").save(raw_file)
+            if os.path.exists(raw_file) and os.path.getsize(raw_file) > 500:
+                success = True
+                break
+        except Exception as e:
+            print(f"edge-tts retry {attempt+1}: {e}", flush=True)
+        await asyncio.sleep(1.5)
+    if not success:
+        lang = "en" if "en-" in voice else "ko"
+        gTTS(text=clean_txt, lang=lang).save(raw_file)
     af = f"silenceremove=start_periods=1:start_silence=0.05:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_silence=0.05:start_threshold=-45dB,areverse,apad=pad_dur={end_pad}"
     subprocess.run(["ffmpeg", "-y", "-i", raw_file, "-af", af, "-c:a", "libmp3lame", "-q:a", "2", final_file], check=True)
 
